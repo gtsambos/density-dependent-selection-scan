@@ -12,16 +12,15 @@ initialize()
 
     defaults = Dictionary(
         "SEED", getSeed(),	// random seed
-        "THETA", 1e-8, 		// recombination rate
-        "K", 5,				// carrying capacity per unit square
-        "SD", 0.75,		// dispersal distance
-        "SM", 0.75,		// mate interaction distance
-        "SI", 0.75, 		// interaction distance
+        "THETA", 0, 		// recombination rate
+        "K", 1,				// carrying capacity per unit square
+        "SD", 1,		// distance a new daughter cell is placed from its parent (~1 cell diameter, so it ends up touching the parent)
+        "SI", 1, 		// interaction distance (radius over which cells compete for space/resources)
         "S", 0.01,			// selection coefficient
         "H", 0.5,				// dominance coefficient
-        "RUNTIME", 100000,	// number of ticks to run for
-        "HEIGHT", 25, 		// height of simulation map
-        "WIDTH", 25, 		// width of simulation map
+        "RUNTIME", 10000,	// number of ticks to run for
+        "HEIGHT", 200, 		// height of simulation map
+        "WIDTH", 200, 		// width of simulation map
         "EDGE", 1,         // maximum distance from center for mutated individual
         "L", 1e8, 			// genome size
         "LIFETIME", 4,				// mean lifetime
@@ -78,10 +77,6 @@ initialize()
     initializeInteractionType(1, "xy", reciprocal=T, maxDistance=SI * 3);
     i1.setInteractionFunction("n", 1.0 / (2 * PI * SI^2), SI);
 
-    // mate choice
-    initializeInteractionType(2, "xy", reciprocal=T, maxDistance=SM * 3);
-    i2.setInteractionFunction("n", 1.0 / (2 * PI * SM^2), SM);
-
     defineGlobal("mutationadded", F);
     defineGlobal("mutationfixed", F);
 }
@@ -95,21 +90,20 @@ reproduction() {
     // generate offspring with probability 1 if Y =< K. If Y > K, reproduction rate is reduced
     if (runif(1) < 2 / (1 + y / K))
     {
-        mate = i2.drawByStrength(individual, 1);
-        if (mate.size())
+        if (FITNESS_FECUNDITY) { nOff = rpois(1, FECUN * ftI) ;}
+        else { nOff = rpois(1, FECUN) ;}
+
+        for (i in seqLen(nOff))
         {
-            ftM = p1.cachedFitness(mate.index);
-            if (FITNESS_FECUNDITY) { nOff = rpois(1, FECUN * ftI * ftM) ;}
-            else { nOff = rpois(1, FECUN) ;}
-            
-            for (i in seqLen(nOff))
+            // clonal (asexual) division: daughter is placed exactly SD units from the
+            // parent in a random direction, so it ends up touching the parent, rather
+            // than drifting away like a dispersing mosquito
+            theta = runif(1, 0, 2 * PI);
+            pos = individual.spatialPosition + c(cos(theta), sin(theta)) * SD;
+            if (p1.pointInBounds(pos))   // absorbing boundaries
             {
-                pos = individual.spatialPosition + rnorm(2, 0, SD);
-                if (p1.pointInBounds(pos))   // absorbing boundaries
-                {
-                    offspring = subpop.addCrossed(individual, mate);
-                    offspring.setSpatialPosition(pos);
-                }
+                offspring = subpop.addCloned(individual);
+                offspring.setSpatialPosition(pos);
             }
         }
     }
@@ -165,9 +159,8 @@ early() {
 }
 
 1: late() {
-    // to be ready for mate choice
+    // evaluate spatial competition for space/resources
     i1.evaluate(p1);
-    i2.evaluate(p1);
 }
 
 1: late() {
@@ -195,7 +188,7 @@ s1 late() {
         if (length(inds)>0) {
             defineGlobal("mutationadded", T);
             ind = sample(inds, 1);
-            target = sample(ind.genomes, 1);
+            target = sample(ind.haplosomes, 1);
             target.addNewDrawnMutation(m1, asInteger(L/2));
             defineGlobal("mutationtick", community.tick);
             catn("Beneficial mutation added at tick " + community.tick);
@@ -218,7 +211,6 @@ s2 early() {
 	  		setSeed(rdunif(1, 0, asInteger(2^62) - 1));
 	  		sim.recalculateFitness();   
 	  		i1.evaluate(p1);
-			   i2.evaluate(p1);     
 			   defineGlobal("mutationadded",F);    
             
         }
