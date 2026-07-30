@@ -12,7 +12,7 @@
 # can be re-run later without re-simulating the tumors.
 #
 # Run directly, e.g.:
-#   Rscript scripts/biopsy_hull_analysis.R
+#   Rscript allie/scripts/biopsy_hull_analysis.R
 
 library(dplyr)
 library(ggplot2)

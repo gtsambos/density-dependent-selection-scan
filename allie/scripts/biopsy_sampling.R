@@ -139,7 +139,7 @@ take_biopsies <- function(sim, timestep = NULL, n_biopsies = 50) {
 }
 
 if (FALSE) {
-  source("scripts/simulate_tumor.R")
+  source("allie/scripts/simulate_tumor.R")
 
   # A large-ish lattice (relative to the tumor) so 50 non-overlapping
   # biopsies have room to spread out spatially. grid_size only sets the

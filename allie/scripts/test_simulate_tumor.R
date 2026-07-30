@@ -6,7 +6,7 @@
 # the expected shape, and writes summary tables + diagnostic plots.
 #
 # Run directly, e.g.:
-#   Rscript scripts/test_simulate_tumor.R
+#   Rscript allie/scripts/test_simulate_tumor.R
 
 library(dplyr)
 library(tidyr)
