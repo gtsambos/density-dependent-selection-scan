@@ -106,24 +106,33 @@
 
   pop_size <- nrow(occupied_positions)
 
-  if (pop_size == 0L) {
-    return(data.frame(
+  # Full lattice occupancy at this timestep (every occupied cell, regardless
+  # of mutation status). Stored identically on every row of the snapshot so
+  # downstream code can recover "all cells" (e.g. to color a full tumor grid
+  # by carrier/non-carrier for one mutation) without having to union across
+  # every mutation's carrier_coords, which silently misses cells that carry
+  # no mutation at all.
+  occupied_coords <- occupied_positions[, c("x", "y"), drop = FALSE]
+  rownames(occupied_coords) <- NULL
+
+  empty_snapshot <- function() {
+    df <- data.frame(
       timestep = integer(0), mutation_id = integer(0), is_driver = logical(0),
       n_carriers = integer(0), pop_size = integer(0)
-    ) |> (\(df) { df$carrier_coords <- list(); df })())
+    )
+    df$carrier_coords <- list()
+    df$occupied_coords <- list()
+    df
   }
+
+  if (pop_size == 0L) return(empty_snapshot())
 
   # Map each occupied cell to its mutation vector, then invert to
   # mutation_id -> which cells (rows of occupied_positions) carry it.
   mut_lists <- cell_mutations[as.character(occupied_positions$cell_id)]
   all_muts <- sort(unique(unlist(mut_lists, use.names = FALSE)))
 
-  if (length(all_muts) == 0L) {
-    return(data.frame(
-      timestep = integer(0), mutation_id = integer(0), is_driver = logical(0),
-      n_carriers = integer(0), pop_size = integer(0)
-    ) |> (\(df) { df$carrier_coords <- list(); df })())
-  }
+  if (length(all_muts) == 0L) return(empty_snapshot())
 
   rows <- vector("list", length(all_muts))
   for (i in seq_along(all_muts)) {
@@ -140,6 +149,7 @@
       pop_size = pop_size
     )
     rows[[i]]$carrier_coords <- list(coords)
+    rows[[i]]$occupied_coords <- list(occupied_coords)
   }
 
   do.call(rbind, rows)
@@ -171,7 +181,7 @@ simulate_tumor <- function(grid_size = 150,
                             max_push_distance = 0,
                             driver_fitness = 1.5,
                             driver_seed_time = NULL,
-                            passenger_mutation_rate = 0.01,
+                            passenger_mutation_rate = 0.2,
                             max_timesteps = 500,
                             max_cells = 5000,
                             log_every = 5,
@@ -202,6 +212,8 @@ simulate_tumor <- function(grid_size = 150,
   next_mutation_id <- 1L
   driver_id <- NA_integer_
   driver_seeded <- FALSE
+  driver_pending <- FALSE  # TRUE once the seeding condition is met, until the
+                           # next daughter cell is actually born and tagged
 
   founder_id <- next_cell_id
   next_cell_id <- next_cell_id + 1L
@@ -229,21 +241,19 @@ simulate_tumor <- function(grid_size = 150,
       y = occupied_idx[, 2]
     )
 
-    # Auto-seed the driver once the population first reaches the threshold,
-    # if the caller didn't specify an explicit seeding time.
+    # Mark the driver as ready to seed once the population first reaches the
+    # threshold (auto mode) or the requested timestep arrives (manual mode).
+    # The driver is NOT retroactively attached to an existing cell -- it is
+    # attached to the next daughter cell actually born (see division loop
+    # below), so it always starts life on the current growing edge rather
+    # than potentially deep in an already-settled, boxed-in interior.
     should_auto_seed <- is.null(driver_seed_time) &&
-      !driver_seeded && pop_size >= auto_seed_pop_threshold
+      !driver_seeded && !driver_pending && pop_size >= auto_seed_pop_threshold
     should_manual_seed <- !is.null(driver_seed_time) &&
-      !driver_seeded && t == driver_seed_time
+      !driver_seeded && !driver_pending && t >= driver_seed_time
 
     if (should_auto_seed || should_manual_seed) {
-      seed_row <- sample.int(pop_size, 1)
-      seed_cell_id <- occupied_positions$cell_id[seed_row]
-      driver_id <- next_mutation_id
-      next_mutation_id <- next_mutation_id + 1L
-      key <- as.character(seed_cell_id)
-      cell_mutations[[key]] <- c(cell_mutations[[key]], driver_id)
-      driver_seeded <- TRUE
+      driver_pending <- TRUE
     }
 
     # Each occupied cell independently attempts division this timestep,
@@ -277,6 +287,19 @@ simulate_tumor <- function(grid_size = 150,
       next_cell_id <- next_cell_id + 1L
 
       daughter_muts <- parent_muts
+
+      # If a driver seeding was triggered earlier this timestep (or in a
+      # prior one, if no division succeeded since), attach it to this
+      # daughter cell -- the next cell actually born -- rather than an
+      # existing cell, so it always starts on the growing edge.
+      if (driver_pending) {
+        driver_id <- next_mutation_id
+        next_mutation_id <- next_mutation_id + 1L
+        daughter_muts <- c(daughter_muts, driver_id)
+        driver_pending <- FALSE
+        driver_seeded <- TRUE
+      }
+
       if (runif(1) < passenger_mutation_rate) {
         daughter_muts <- c(daughter_muts, next_mutation_id)
         next_mutation_id <- next_mutation_id + 1L
@@ -323,7 +346,7 @@ if (FALSE) {
     grid_size = 150,
     max_push_distance = 0,
     driver_fitness = 1.5,
-    passenger_mutation_rate = 0.01,
+    passenger_mutation_rate = 0.2,
     max_timesteps = 500,
     max_cells = 5000,
     log_every = 5,
@@ -336,7 +359,7 @@ if (FALSE) {
     grid_size = 150,
     max_push_distance = Inf,
     driver_fitness = 1.5,
-    passenger_mutation_rate = 0.01,
+    passenger_mutation_rate = 0.2,
     max_timesteps = 500,
     max_cells = 5000,
     log_every = 5,
